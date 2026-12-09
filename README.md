@@ -78,8 +78,10 @@ the next school day.
 ```
 node notify.js                 # report (Markdown), saves the state in .webuntis-state.json
 node notify.js --json          # same as JSON
-node notify.js --no-save       # test run, state not changed
+node notify.js --no-save       # test run, state not changed (still SENDS cards if WEBUNTIS_WEBHOOK_URL is set)
 ```
+
+**All settings and combinations, with ready-to-copy recipes: [NOTIFICATIONS.md](NOTIFICATIONS.md).**
 
 | Behaviour | Why |
 |---|---|
@@ -125,11 +127,13 @@ For several accounts in **one** repo (e.g. two children), give each cloud enviro
 one state branch - they would overwrite each other's memory.
 
 If a run ends with **"State NOT saved"**, the cloud session was not allowed to push the branch `claude/webuntis-state`.
-The report is still right, but the next run may repeat the same news.
+Then every run is a first run: change cards never arrive and plan cards may repeat. Fix this before adding a webhook.
 
 ### Notifications to a webhook (Google Chat cards) and timers
 
-`notify.js` can also **send** its results. Everything is set with environment variables:
+`notify.js` can also **send** its results. Everything is set with environment variables.
+The full guide - which setting matters in which mode, every combination, recipes and a day timeline - is in
+**[NOTIFICATIONS.md](NOTIFICATIONS.md)**.
 
 | Variable | Example | What it does |
 |---|---|---|
@@ -167,7 +171,7 @@ changes in orange, exams in blue, extra events with their text. The notification
 
 **Cloud setup with a webhook - in this order:**
 1. First runs **without** `WEBUNTIS_WEBHOOK_URL`. Check the run ends with "_State saved._".
-   (If the state cannot be saved, every run would send the same cards again.)
+   (If the state cannot be saved, every run is a first run: no change cards, and plan cards may repeat.)
 2. Then add `WEBUNTIS_WEBHOOK_URL` and `WEBUNTIS_PLAN_AT` to the environment variables, and add
    `chat.googleapis.com` to the allowed domains.
 
@@ -286,6 +290,7 @@ webuntis-mcp/
   src/server.js     ← the MCP server (tools)
   src/webuntis.js   ← WebUntis client: login code, API calls, school search
   notify.js         ← "what's new" check for schedules
+  NOTIFICATIONS.md  ← all notification settings, combinations and recipes
   cloud/run.sh      ← one cloud run: state from branch → notify.js → state back
   cloud/PROMPT.md   ← the prompt for the Claude scheduled task
   src/report.js     ← the Markdown report (same layout as the card)
