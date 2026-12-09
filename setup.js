@@ -30,15 +30,51 @@ rl._writeToOutput = function (s) {
   else if (s.includes("\n")) rl.output.write("\n");
   else rl.output.write("*".repeat([...s].length));
 };
-function ask(q, def = "") {
-  return new Promise((res) => rl.question(def ? `${q} [${def}]: ` : `${q}: `, (a) => res(a.trim() || def)));
+// Line queue: works when typed by hand AND when answers are piped in (piped lines arrive all at once).
+const pending = [];
+const waiting = [];
+let inputClosed = false;
+rl.on("line", (l) => (waiting.length ? waiting.shift()(l) : pending.push(l)));
+rl.on("close", () => {
+  inputClosed = true;
+  while (waiting.length) waiting.shift()("");
+});
+function nextLine() {
+  if (pending.length) return Promise.resolve(pending.shift());
+  if (inputClosed) return Promise.resolve("");
+  return new Promise((res) => waiting.push(res));
+}
+async function ask(q, def = "") {
+  const text = def ? `${q} [${def}]: ` : `${q}: `;
+  if (inputClosed) process.stdout.write(text);
+  else {
+    rl.setPrompt(text);
+    rl.prompt();
+  }
+  if (!process.stdin.isTTY) rl.output.write("\n");
+  const a = (await nextLine()).trim();
+  return a || def;
 }
 async function askSecret(q) {
-  rl.output.write(`${q}: `);
-  muted = true;
-  const a = await new Promise((res) => rl.question("", res));
+  process.stdout.write(`${q}: `);
+  muted = true; // typed characters are shown as *
+  if (!inputClosed) {
+    rl.setPrompt("");
+    rl.prompt();
+  }
+  const a = await nextLine();
   muted = false;
+  if (!process.stdin.isTTY) rl.output.write("\n");
   return a.trim();
+}
+
+/** Node path for the Claude config. On macOS avoid Homebrew's versioned Cellar path (gone after `brew upgrade`). */
+function nodeCommand() {
+  const p = process.execPath;
+  if (isMac && p.includes("/Cellar/")) {
+    for (const c of ["/opt/homebrew/bin/node", "/usr/local/bin/node"]) if (fs.existsSync(c)) return c;
+  }
+  return p;
 }
 function parseArgs(list) {
   const out = {};
@@ -153,7 +189,7 @@ const env = {
   WEBUNTIS_USER: cfg.user,
   WEBUNTIS_KEY: cfg.key,
 };
-const entry = { command: process.execPath, args: [SERVER_JS], env };
+const entry = { command: nodeCommand(), args: [SERVER_JS], env };
 
 let target = args.target;
 if (!target || target === true) {
@@ -248,7 +284,7 @@ function addToClaudeCode() {
   const envArgs = Object.entries(env).flatMap(([k, v]) => ["-e", `${k}=${v}`]);
   let r;
   try {
-    r = runClaude(["mcp", "add", name, "--scope", "user", ...envArgs, "--", process.execPath, SERVER_JS]);
+    r = runClaude(["mcp", "add", name, "--scope", "user", ...envArgs, "--", nodeCommand(), SERVER_JS]);
   } catch (e) {
     warn(e.message);
     printClaudeCodeCommand();
@@ -265,7 +301,7 @@ function addToClaudeCode() {
 function printClaudeCodeCommand() {
   const q = (s) => (isWin ? `"${s}"` : `'${s}'`);
   const e = Object.entries(env).map(([k, v]) => `-e ${q(`${k}=${v}`)}`).join(" ");
-  console.log(`\n  claude mcp add ${name} --scope user ${e} -- ${q(process.execPath)} ${q(SERVER_JS)}\n`);
+  console.log(`\n  claude mcp add ${name} --scope user ${e} -- ${q(nodeCommand())} ${q(SERVER_JS)}\n`);
 }
 
 function printSettings() {

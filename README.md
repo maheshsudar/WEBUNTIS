@@ -21,15 +21,13 @@ Works on **macOS and Windows** (and Linux). Needs only **Node.js 18 or newer**.
 3. **Get your WebUntis key.** Log in to WebUntis in the browser → click your name (profile) →
    tab **"Freigaben" / "Sharing"** → **"Zugriff über Untis Mobile" / "Access via mobile app"** → **"Anzeigen" / "Display"**.
    It shows **school, user name and key** (and a QR code).
-4. Open a terminal **in this folder** and run:
-
-   ```
-   node setup.js
-   ```
+4. **Start the setup** - double-click the file for your system:
 
    | Mac | Windows |
    |---|---|
-   | Terminal → `cd ` + drag the folder in → Enter → `node setup.js` | Open the folder in Explorer → type `cmd` in the address bar → Enter → `node setup.js` |
+   | **`setup.command`**. The first time, macOS may block it as a downloaded file: **right-click → Open → Open**. | **`setup.cmd`** |
+
+   Or in a terminal, in this folder: `node setup.js`.
 
    It asks for:
    - **school**: login name (`my-school`) or school number (`1234500`). A name search also works, and you pick from a list.
@@ -77,6 +75,7 @@ Example questions:
 |---|---|
 | **The school decides what you can see** | Many schools only show students a limited timetable window, for example **only the current week**. Outside that window WebUntis returns nothing. The timetable tools then return `visible_range` and a `warning`, so "0 lessons" is not read as "no school". Exams, homework and absences usually go further back and ahead. |
 | **The key = your password** | Anyone with user + key can read the account. `setup.js` stores it in plain text in the Claude settings on your computer (`claude_desktop_config.json` / Claude Code user config). Do not share those files or put them in Git. If a key leaks, make a new one in WebUntis (same "Access via mobile app" page). |
+| **Node.js updated or moved** | The Claude settings point to the Node.js that ran the setup. After installing a different Node version (or with nvm), run the setup again. |
 | **Computer clock** | The login code is time based. If the clock is several minutes off, the login fails (`bad credentials`). |
 | **Parent accounts** | Supported in the code (children are listed in `webuntis_profile`, choose one with `student_id`) but **not tested yet**. Only a student account was tested. |
 | **Password login** | Not supported. Use the key from "Access via mobile app". |
@@ -157,7 +156,9 @@ The test starts the real server over stdio and calls every tool once.
 
 ```
 webuntis-mcp/
-  setup.js          ← run this: asks for the login, tests it, adds the server to Claude
+  setup.command     ← Mac: double-click to start the setup
+  setup.cmd         ← Windows: double-click to start the setup
+  setup.js          ← the setup: asks for the login, tests it, adds the server to Claude
   src/server.js     ← the MCP server (tools)
   src/webuntis.js   ← WebUntis client: login code, API calls, school search
   test/smoke.js     ← end-to-end test over stdio
