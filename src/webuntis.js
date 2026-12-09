@@ -81,14 +81,22 @@ export function parseQrLink(link) {
 }
 
 /** Read the settings from environment variables. */
+/** Trim, and drop surrounding quotes that some settings screens keep literally ("Doe J" -> Doe J). */
+function clean(v) {
+  if (v == null) return v;
+  let s = String(v).trim();
+  if (s.length >= 2 && ((s[0] === '"' && s.at(-1) === '"') || (s[0] === "'" && s.at(-1) === "'"))) s = s.slice(1, -1).trim();
+  return s || undefined;
+}
+
 export function configFromEnv(env = process.env) {
   let cfg = {
-    server: env.WEBUNTIS_SERVER,
-    school: env.WEBUNTIS_SCHOOL,
-    user: env.WEBUNTIS_USER,
-    key: env.WEBUNTIS_KEY || env.WEBUNTIS_SECRET,
+    server: clean(env.WEBUNTIS_SERVER),
+    school: clean(env.WEBUNTIS_SCHOOL),
+    user: clean(env.WEBUNTIS_USER),
+    key: clean(env.WEBUNTIS_KEY || env.WEBUNTIS_SECRET),
   };
-  if (env.WEBUNTIS_QR) cfg = { ...parseQrLink(env.WEBUNTIS_QR), ...Object.fromEntries(Object.entries(cfg).filter(([, v]) => v)) };
+  if (env.WEBUNTIS_QR) cfg = { ...parseQrLink(clean(env.WEBUNTIS_QR)), ...Object.fromEntries(Object.entries(cfg).filter(([, v]) => v)) };
   return cfg;
 }
 
