@@ -35,14 +35,16 @@ export async function collect(client, today) {
       end: l.end,
       subject: l.subject_long || l.subject || "(no subject)",
       teacher: l.teacher,
+      teacher_full: l.teacher_full,
       room: l.room,
       cancelled: l.cancelled,
       changes: l.changes,
       exam: l.exam,
       text: [...new Set([l.substitution_text, l.lesson_text, l.info].filter(Boolean))].join(" | "),
     };
-    const { text, ...rest } = view;
-    items.push({ key: `L:${l.period_id}`, kind: "lesson", date: l.date, hash: hash({ ...rest, text, status: [...l.status].sort() }), view });
+    // teacher_full is only a display name (derived from the teacher code) - leave it out of the hash
+    const { teacher_full, ...hashed } = view;
+    items.push({ key: `L:${l.period_id}`, kind: "lesson", date: l.date, hash: hash({ ...hashed, status: [...l.status].sort() }), view });
   }
 
   // 2) exams: yesterday .. +90 days
@@ -109,7 +111,21 @@ export async function collect(client, today) {
     if (e?.code !== -8509) throw e;
   }
 
-  return { items, lessons: tt.lessons, visible_range: tt.visible_range, timetable_warning: tt.warning, user: m.userData.displayName };
+  // most common class on the lessons (student accounts often have no class in userData)
+  const classCount = {};
+  for (const l of tt.lessons) for (const k of String(l.class || "").split(", ").filter(Boolean)) classCount[k] = (classCount[k] || 0) + 1;
+  const className = Object.entries(classCount).sort((a, b) => b[1] - a[1])[0]?.[0] || "";
+  return {
+    items,
+    lessons: tt.lessons,
+    visible_range: tt.visible_range,
+    timetable_warning: tt.warning,
+    user: m.userData.displayName,
+    className,
+    timeGrid: m.masterData.timeGrid || null,
+    server: client.server,
+    school: client.school,
+  };
 }
 
 /** Compare with the previous state. Returns what is new / changed and the state to save. */

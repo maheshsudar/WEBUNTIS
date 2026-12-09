@@ -25,7 +25,9 @@ fi
 
 node notify.js --state "$STATE"
 rc=$?
-[ $rc -ne 0 ] && exit $rc   # WebUntis not readable: notify.js already said so, state untouched
+# 1 = settings problem, 2 = WebUntis not readable: state untouched, nothing to save.
+# 3 = a webhook message failed: the state already keeps that part for a retry, so save it.
+if [ $rc -eq 1 ] || [ $rc -eq 2 ]; then exit $rc; fi
 
 blob="$(git hash-object -w "$STATE")"
 tree="$(printf '100644 blob %s\twebuntis-state.json\n' "$blob" | git mktree)"
@@ -35,6 +37,6 @@ commit="$(git commit-tree "$tree" ${parent:+-p "$parent"} -m "webuntis state $(d
 if git push -q origin "$commit:refs/heads/$BRANCH" 2>/dev/null; then
   echo "_State saved._"
 else
-  echo "**State NOT saved** (git push to $BRANCH failed) - the next run may report the same news again."
+  echo "**State NOT saved** (git push to $BRANCH failed) - the next run may report and send the same news again."
 fi
-exit 0
+exit $rc

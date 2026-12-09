@@ -42,6 +42,23 @@ export function daysBetween(a, b) {
 
 // ---------- formatting ----------
 
+/**
+ * Readable teacher name. Many schools store the gender in the last name: "Doe (m)" -> "Herr Doe",
+ * "Roe (w)" -> "Frau Roe". Without a marker: "First Last", else the short code.
+ */
+export function teacherName(t) {
+  if (!t) return "";
+  const last = String(t.lastName || "").trim();
+  const first = String(t.firstName || "").trim();
+  const mk = /\s*\((m|w|f|d)\)\s*$/i.exec(last);
+  if (mk) {
+    const bare = last.slice(0, mk.index).trim();
+    const title = { m: "Herr", w: "Frau", f: "Frau" }[mk[1].toLowerCase()];
+    return [title, first, bare].filter(Boolean).join(" ");
+  }
+  return [first, last].filter(Boolean).join(" ") || t.name || "";
+}
+
 export function names(map, ids, field = "name") {
   return (ids || []).map((id) => map.get(id)?.[field] ?? (id ? `#${id}` : "-"));
 }
@@ -60,6 +77,11 @@ export function formatPeriod(p, m) {
       changes.push({ type: e.type.toLowerCase(), from: was, to: now });
     }
   }
+  const teacherFull = (p.elements || [])
+    .filter((e) => e.type === "TEACHER" && e.id)
+    .map((e) => {
+      return teacherName(m.teachers.get(e.id)) || `#${e.id}`;
+    });
   const is = p.is || [];
   const text = p.text || {};
   return {
@@ -72,6 +94,7 @@ export function formatPeriod(p, m) {
       .map((e) => m.subjects.get(e.id)?.longName || "")
       .join(", "),
     teacher: out.TEACHER.join(", "),
+    teacher_full: teacherFull.join(", "),
     room: out.ROOM.join(", "),
     class: out.CLASS.join(", "),
     status: is,
