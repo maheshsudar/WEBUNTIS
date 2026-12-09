@@ -32,7 +32,7 @@ Works on **macOS and Windows** (and Linux). Needs only **Node.js 18 or newer**.
    | Terminal → `cd ` + drag the folder in → Enter → `node setup.js` | Open the folder in Explorer → type `cmd` in the address bar → Enter → `node setup.js` |
 
    It asks for:
-   - **school**: login name (`my-school`) or school number (`6002100`). A name search also works, and you pick from a list.
+   - **school**: login name (`my-school`) or school number (`1234500`). A name search also works, and you pick from a list.
    - **user name**: exactly as in WebUntis.
    - **key**: the 16-character key. Your typing is hidden.
 
@@ -91,7 +91,7 @@ The server reads four environment variables:
 
 | Variable | Example | Needed |
 |---|---|---|
-| `WEBUNTIS_SCHOOL` | `my-school` (login name) or `6002100` (school number) | yes |
+| `WEBUNTIS_SCHOOL` | `my-school` (login name) or `1234500` (school number) | yes |
 | `WEBUNTIS_USER` | `Doe J` | yes |
 | `WEBUNTIS_KEY` | `ABCDEFGHIJKLMNOP` | yes |
 | `WEBUNTIS_SERVER` | `my-school.webuntis.com` | no, looked up from the school |

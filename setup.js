@@ -96,7 +96,7 @@ if (qr && qr !== true) {
     die(e.message);
   }
 }
-if (!cfg.school) cfg.school = await ask("School - login name or school number (e.g. my-school or 6002100)");
+if (!cfg.school) cfg.school = await ask("School - login name or school number (e.g. my-school or 1234500)");
 if (!cfg.user) cfg.user = await ask("User name (exactly as in WebUntis)");
 if (!cfg.key) cfg.key = await askSecret("Key (16 letters/digits, input hidden)");
 cfg.key = String(cfg.key || "").replace(/\s/g, "").toUpperCase();
