@@ -119,6 +119,11 @@ Works with the PC switched off. The result shows up as a session in the Claude a
 5. **Run it once now**: the first run says "First run: ... saved as the starting point". The second run should say
    "Nothing new" or list the news.
 
+**Several people or accounts:** other people fork this repo and use their own fork, cloud environment and webhook.
+For several accounts in **one** repo (e.g. two children), give each cloud environment its own memory branch:
+`WEBUNTIS_STATE_BRANCH=claude/webuntis-state-anna`, `...-ben` (keep the `claude/` prefix). Never let two accounts share
+one state branch - they would overwrite each other's memory.
+
 If a run ends with **"State NOT saved"**, the cloud session was not allowed to push the branch `claude/webuntis-state`.
 The report is still right, but the next run may repeat the same news.
 
@@ -138,6 +143,7 @@ The report is still right, but the next run may repeat the same news.
 | `WEBUNTIS_QUIET` | `21:00-06:30` | No change cards in this window. They are **held, not lost** - the first run after it sends them |
 | `WEBUNTIS_CHECK_EVERY` | `60` (default, minutes, min 5) | Only for `node notify.js --watch` - its own timer on an always-on computer |
 | `WEBUNTIS_TZ` | `Europe/Berlin` | The time zone for all times above |
+| `WEBUNTIS_STATE_BRANCH` | `claude/webuntis-state` (default) | Cloud only: the branch that keeps the memory. One per account |
 
 ```
  every run ─► read WebUntis ─► new / changed?  ── yes, not quiet ──► 🔔 update card
