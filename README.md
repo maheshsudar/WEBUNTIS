@@ -130,6 +130,8 @@ The report is still right, but the next run may repeat the same news.
 |---|---|---|
 | `WEBUNTIS_WEBHOOK_URL` | `https://chat.googleapis.com/v1/spaces/.../messages?key=...&token=...` | Where to send. A Google Chat webhook gets **cards**; any other URL gets plain JSON. **This URL is a secret** - never put it in the repo |
 | `WEBUNTIS_WEBHOOK_FORMAT` | `googlechat` or `json` | Only needed to override the automatic choice |
+| `WEBUNTIS_PLAN_MODE` | `times` (default), `every`, `changed` | **The switch** for the class plan: `times` = at `WEBUNTIS_PLAN_AT`; `every` = on every run (or at most every `WEBUNTIS_PLAN_EVERY` minutes); `changed` = on a run only when the plan differs from the last card sent |
+| `WEBUNTIS_PLAN_EVERY` | `0` (default) / `30` | Minutes. For `every`: the gap between plan cards (0 = every run). For `changed`: the minimum gap |
 | `WEBUNTIS_PLAN_AT` | `06:30,18:00` | When to send the **class plan**. A time before 12:00 sends **today's** classes, from 12:00 on **tomorrow's**. Nothing is sent if that day has no lessons visible |
 | `WEBUNTIS_PLAN_LATE_MINUTES` | `180` (default) | A plan is sent at the first run **at or after** its time, at most this many minutes late |
 | `WEBUNTIS_NOTIFY` | `changes` (default) or `off` | Send a card when something is new or changed (cancellations, room / teacher changes, exams, homework, messages, absences) |
@@ -142,6 +144,9 @@ The report is still right, but the next run may repeat the same news.
                             └─ plan time reached today? ── yes ──► 📚 class plan card (today / tomorrow)
             state saved only for what was really sent - a failed send is tried again next run
 ```
+
+**Which day the plan shows** (modes `every` / `changed`, and the report): before 12:00 today (if there is school),
+otherwise tomorrow, otherwise the next visible school day. Quiet hours also hold these plan cards.
 
 **Plan card:** one row per lesson, double lessons merged (08:00 – 09:30), cancelled lessons struck through in red,
 changes in orange, exams in blue, extra events with their text. The notification preview shows a one-line summary.

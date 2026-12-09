@@ -13,6 +13,11 @@
 //   WEBUNTIS_TZ            school time zone, e.g. Europe/Berlin (needed in the cloud: it runs in UTC)
 //   WEBUNTIS_WEBHOOK_URL   where to send (Google Chat webhook -> cards; other URLs -> JSON)
 //   WEBUNTIS_WEBHOOK_FORMAT  googlechat | json   (default: from the URL)
+//   WEBUNTIS_PLAN_MODE     times (default) | every | changed  - the switch for the class plan:
+//                            times   = at WEBUNTIS_PLAN_AT
+//                            every   = on every run, or at most every WEBUNTIS_PLAN_EVERY minutes
+//                            changed = on a run only when the plan differs from the last one sent
+//   WEBUNTIS_PLAN_EVERY    minutes for "every" / minimum gap for "changed" (default 0 = every run)
 //   WEBUNTIS_PLAN_AT       times to send the class plan, e.g. "06:30,18:00" (before 12:00 = today, after = tomorrow)
 //   WEBUNTIS_PLAN_LATE_MINUTES  how late a plan may still be sent (default 180)
 //   WEBUNTIS_NOTIFY        changes (default) | off   - send new / changed items
@@ -21,9 +26,10 @@
 // Exit codes: 0 ok, 1 settings problem, 2 WebUntis not readable, 3 webhook failed (state for that part kept).
 
 import fs from "node:fs";
+import crypto from "node:crypto";
 import path from "node:path";
 import { WebUntisClient, WebUntisError, configFromEnv } from "./src/webuntis.js";
-import { nowIn, schoolTz, addDays } from "./src/data.js";
+import { nowIn, schoolTz, addDays, daysBetween } from "./src/data.js";
 import { collect, diff } from "./src/changes.js";
 import { webhookFormat, describeWebhook, postWebhook, planMessage, changesMessage, dayLabel } from "./src/deliver.js";
 import { markdownReport } from "./src/report.js";
@@ -55,10 +61,16 @@ function readSettings() {
     webhook: (env.WEBUNTIS_WEBHOOK_URL || "").trim() || null,
     notify: (env.WEBUNTIS_NOTIFY || "changes").trim().toLowerCase(),
     planAt: [],
+    planMode: (env.WEBUNTIS_PLAN_MODE || "times").trim().toLowerCase(),
+    planEvery: Number(env.WEBUNTIS_PLAN_EVERY || 0),
     planLate: Number(env.WEBUNTIS_PLAN_LATE_MINUTES || 180),
     quiet: null,
     every: Number(env.WEBUNTIS_CHECK_EVERY || 60),
   };
+  if (!["times", "every", "changed"].includes(s.planMode))
+    throw new SettingsError(`WEBUNTIS_PLAN_MODE must be "times", "every" or "changed" (got "${s.planMode}")`);
+  if (!(Number.isInteger(s.planEvery) && s.planEvery >= 0))
+    throw new SettingsError("WEBUNTIS_PLAN_EVERY must be a whole number of minutes (0 = every run)");
   if (!["changes", "off"].includes(s.notify)) throw new SettingsError(`WEBUNTIS_NOTIFY must be "changes" or "off" (got "${s.notify}")`);
   if (s.webhook) {
     try {
@@ -89,6 +101,17 @@ function currentTime(tz) {
   }
   const n = nowIn(tz);
   return { ...n, minutes: minutesOf(n.time, "clock") };
+}
+
+/** Minutes since 2000-01-01 in school time - to measure gaps between runs across days. */
+function absMinutes(date, minutes) {
+  return daysBetween("2000-01-01", date) * 1440 + minutes;
+}
+
+/** Fingerprint of a plan (what the card shows), to send "changed" plans only when something differs. */
+function planSig(plan) {
+  const rows = plan.lessons.map((l) => [l.start, l.end, l.subject, l.teacher, l.room, l.cancelled, l.changed, l.changes, l.exam, l.text]);
+  return crypto.createHash("sha256").update(JSON.stringify(rows)).digest("hex").slice(0, 16);
 }
 
 function inQuiet(q, minutes) {
@@ -161,34 +184,65 @@ async function runOnce(s) {
     }
   }
 
-  // ---- 2) class plan slots ----
+  // plan for "now": before 12:00 today (if school), else tomorrow, else the next visible school day
+  const shown =
+    (now.minutes < 12 * 60 && planFor(current.lessons, now.date, "Today")) ||
+    planFor(current.lessons, addDays(now.date, 1), "Tomorrow") ||
+    nextSchoolDay(current.lessons, now.date);
+
+  // ---- 2) class plan: the switch WEBUNTIS_PLAN_MODE ----
   const plans = [];
-  for (const slot of s.planAt) {
-    const id = `plan@${hhmm(slot)}`;
-    const late = now.minutes - slot;
-    if (late < 0 || late > s.planLate || sent[id] === now.date) continue;
-    const target = slot < 12 * 60 ? now.date : addDays(now.date, 1);
-    const label = target === now.date ? "Today" : "Tomorrow";
-    const plan = planFor(current.lessons, target, label);
-    if (!plan) {
-      log.push(`Plan ${hhmm(slot)}: no lessons visible for ${label.toLowerCase()} (${dayLabel(target)}) - nothing to send.`);
-      sent[id] = now.date;
-      continue;
+  if (s.planMode === "times") {
+    for (const slot of s.planAt) {
+      const id = `plan@${hhmm(slot)}`;
+      const late = now.minutes - slot;
+      if (late < 0 || late > s.planLate || sent[id] === now.date) continue;
+      const target = slot < 12 * 60 ? now.date : addDays(now.date, 1);
+      const label = target === now.date ? "Today" : "Tomorrow";
+      const plan = planFor(current.lessons, target, label);
+      if (!plan) {
+        log.push(`Plan ${hhmm(slot)}: no lessons visible for ${label.toLowerCase()} (${dayLabel(target)}) - nothing to send.`);
+        sent[id] = now.date;
+        continue;
+      }
+      plans.push({ id, name: hhmm(slot), retry: `until ${hhmm(slot + s.planLate)}`, plan });
     }
-    plans.push({ id, slot, plan });
+  } else {
+    // every / changed: at most one plan per run
+    const nowAbs = absMinutes(now.date, now.minutes);
+    const last = sent["plan:last"] ? absMinutes(sent["plan:last"].slice(0, 10), minutesOf(sent["plan:last"].slice(11, 16), "state")) : null;
+    const gapOk = last === null || nowAbs - last >= s.planEvery;
+    const sig = shown ? `${shown.date}|${planSig(shown)}` : null;
+    if (!shown) {
+      log.push(`Plan (${s.planMode}): no school day visible - nothing to send.`);
+    } else if (inQuiet(s.quiet, now.minutes)) {
+      log.push(`Plan (${s.planMode}) held (quiet hours ${hhmm(s.quiet.from)}-${hhmm(s.quiet.to)}).`);
+    } else if (!gapOk) {
+      log.push(`Plan (${s.planMode}): last sent ${sent["plan:last"].slice(11, 16)}, next after ${s.planEvery} min.`);
+    } else if (s.planMode === "changed" && sent["plan:sig"] === sig) {
+      log.push(`Plan (changed): ${shown.label.toLowerCase()}'s plan is unchanged since the last card - not sent.`);
+    } else {
+      plans.push({ id: "plan:freq", name: s.planMode, retry: "next run", plan: shown, sig });
+    }
   }
+  const markSent = (p) => {
+    if (p.id === "plan:freq") {
+      sent["plan:last"] = `${now.date}T${now.time}`;
+      sent["plan:sig"] = p.sig;
+    } else sent[p.id] = now.date;
+  };
   for (const p of plans) {
     if (!s.webhook) {
-      sent[p.id] = now.date;
+      markSent(p);
       continue;
     }
     try {
       await postWebhook(s.webhook, planMessage(s.format, ctx, p.plan, extraFor(p.plan)));
-      sent[p.id] = now.date;
-      log.push(`Plan ${hhmm(p.slot)} (${p.plan.label.toLowerCase()}, ${dayLabel(p.plan.date)}) sent to ${describeWebhook(s.webhook)}.`);
+      markSent(p);
+      log.push(`Plan ${p.name} (${p.plan.label.toLowerCase()}, ${dayLabel(p.plan.date)}) sent to ${describeWebhook(s.webhook)}.`);
     } catch (e) {
       deliveryFailed = true;
-      log.push(`Plan ${hhmm(p.slot)} NOT sent: ${e.message}. It is tried again next run (until ${hhmm(p.slot + s.planLate)}).`);
+      log.push(`Plan ${p.name} NOT sent: ${e.message}. It is tried again next run (${p.retry}).`);
     }
   }
 
@@ -198,11 +252,6 @@ async function runOnce(s) {
   for (const k of Object.keys(sent)) if (sent[k] < addDays(now.date, -14)) delete sent[k];
   state.sent = sent;
 
-  // plan shown in the report: before 12:00 today (if school), else tomorrow, else the next visible school day
-  const shown =
-    (now.minutes < 12 * 60 && planFor(current.lessons, now.date, "Today")) ||
-    planFor(current.lessons, addDays(now.date, 1), "Tomorrow") ||
-    nextSchoolDay(current.lessons, now.date);
   const report = flag("json")
     ? jsonReport(s, now, current, result, plans, log)
     : markdownReport({
@@ -272,7 +321,8 @@ function jsonReport(s, now, current, result, plans, log) {
       new: strip(result.fresh),
       changed: strip(result.changed),
       exams_next_7_days: strip(examsSoon(current, now.date)),
-      plans_due: plans.map((p) => ({ slot: hhmm(p.slot), ...p.plan })),
+      plan_mode: s.planMode,
+      plans_sent_or_due: plans.map((p) => ({ trigger: p.name, ...p.plan })),
       next_school_day: nextSchoolDay(current.lessons, now.date),
       visible_range: current.visible_range,
       warning: current.timetable_warning || null,
