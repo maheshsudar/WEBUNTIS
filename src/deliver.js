@@ -135,7 +135,7 @@ function lessonRow(l, ctx, date) {
   const top = `${per ? per + " period · " : ""}${l.start} – ${l.end}`;
   const who = l.teacher_full && l.teacher_full !== l.teacher ? `${l.teacher_full} (${l.teacher})` : l.teacher;
   const bottom = [who ? `👤 ${who}` : "", l.room ? `🚪 ${l.room}` : ""].filter(Boolean).join("   ");
-  return textRow(top, html, bottom, l.cancelled ? null : l.exam ? "STAR" : "CLOCK");
+  return textRow(top, html, bottom, l.exam && !l.cancelled ? "STAR" : "CLOCK"); // every row gets an icon, so rows line up
 }
 
 // ---------- plan message ----------
