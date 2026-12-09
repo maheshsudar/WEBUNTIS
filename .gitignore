@@ -2,3 +2,5 @@ node_modules/
 *.bak-*
 .env
 claude_desktop_config.json
+.webuntis-state.json
+.webuntis-state.json.tmp

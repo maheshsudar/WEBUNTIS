@@ -1,7 +1,7 @@
 {
   "name": "webuntis-mcp",
   "version": "1.0.0",
-  "description": "Read-only MCP server for WebUntis (timetable, exams, homework, absences) - works on macOS and Windows",
+  "description": "Read-only MCP server and change notifier for WebUntis - works on macOS, Windows and in Claude Code cloud tasks",
   "type": "module",
   "main": "src/server.js",
   "bin": {
@@ -10,7 +10,8 @@
   "scripts": {
     "start": "node src/server.js",
     "setup": "node setup.js",
-    "test": "node test/smoke.js"
+    "test": "node test/smoke.js",
+    "notify": "node notify.js"
   },
   "engines": {
     "node": ">=18"

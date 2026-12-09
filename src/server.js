@@ -7,28 +7,11 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { WebUntisClient, WebUntisError, configFromEnv, localTime, searchSchools } from "./webuntis.js";
+import { today, addDays, daysBetween, names, fetchTimetable } from "./data.js";
 
 const VERSION = "1.0.0";
 const TIME_NOTE = "All times are local school time (wall clock), as shown in WebUntis.";
 
-// ---------- date helpers (local calendar dates, no time zone maths) ----------
-
-function isoDate(d) {
-  const p = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-}
-function today() {
-  return isoDate(new Date());
-}
-function addDays(iso, days) {
-  const [y, m, d] = iso.split("-").map(Number);
-  return isoDate(new Date(y, m - 1, d + days));
-}
-function daysBetween(a, b) {
-  const [y1, m1, d1] = a.split("-").map(Number);
-  const [y2, m2, d2] = b.split("-").map(Number);
-  return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86400000);
-}
 function checkRange(start, end, maxDays) {
   if (daysBetween(start, end) < 0) throw new WebUntisError(`end_date ${end} is before start_date ${start}.`);
   if (daysBetween(start, end) > maxDays) throw new WebUntisError(`Range too long (max ${maxDays} days). Split it into smaller ranges.`);
@@ -52,96 +35,6 @@ let client;
 function getClient() {
   if (!client) client = new WebUntisClient(configFromEnv());
   return client;
-}
-
-// ---------- formatting ----------
-
-function names(map, ids, field = "name") {
-  return (ids || []).map((id) => map.get(id)?.[field] ?? (id ? `#${id}` : "-"));
-}
-
-function formatPeriod(p, m) {
-  const maps = { SUBJECT: m.subjects, TEACHER: m.teachers, ROOM: m.rooms, CLASS: m.klassen };
-  const out = { SUBJECT: [], TEACHER: [], ROOM: [], CLASS: [] };
-  const changes = [];
-  for (const e of p.elements || []) {
-    const map = maps[e.type];
-    if (!map) continue;
-    const now = e.id ? map.get(e.id)?.name ?? `#${e.id}` : "-";
-    out[e.type].push(now);
-    if (e.orgId && e.orgId !== e.id) {
-      const was = map.get(e.orgId)?.name ?? `#${e.orgId}`;
-      changes.push({ type: e.type.toLowerCase(), from: was, to: now });
-    }
-  }
-  const is = p.is || [];
-  const text = p.text || {};
-  return {
-    date: localTime(p.startDateTime).slice(0, 10),
-    start: localTime(p.startDateTime).slice(11, 16),
-    end: localTime(p.endDateTime).slice(11, 16),
-    subject: out.SUBJECT.join(", "),
-    subject_long: (p.elements || [])
-      .filter((e) => e.type === "SUBJECT")
-      .map((e) => m.subjects.get(e.id)?.longName || "")
-      .join(", "),
-    teacher: out.TEACHER.join(", "),
-    room: out.ROOM.join(", "),
-    class: out.CLASS.join(", "),
-    status: is,
-    cancelled: is.includes("CANCELLED"),
-    changed: is.includes("IRREGULAR") || is.includes("SUBSTITUTION") || changes.length > 0,
-    changes,
-    exam: p.exam ? { type: p.exam.examtype, name: p.exam.name, text: p.exam.text || "" } : null,
-    lesson_text: text.lesson || "",
-    substitution_text: text.substitution || "",
-    info: text.info || "",
-    homework_count: (p.homeWorks || []).length,
-    lesson_id: p.lessonId,
-    period_id: p.id,
-  };
-}
-
-async function fetchTimetable(c, start, end, studentId) {
-  const m = await c.userAndMaster();
-  const t = await c.target(studentId);
-  const periods = [];
-  let visFrom = null;
-  let visTo = null;
-  // ask in chunks of at most 7 days - keeps each request small
-  for (let s = start; daysBetween(s, end) >= 0; s = addDays(s, 7)) {
-    const e = daysBetween(addDays(s, 6), end) < 0 ? end : addDays(s, 6);
-    const r = await c.call("getTimetable2017", {
-      id: t.id,
-      type: t.type,
-      startDate: s,
-      endDate: e,
-      masterDataTimestamp: 0,
-      timetableTimestamp: 0,
-      timetableTimestamps: [],
-    });
-    periods.push(...(r.timetable?.periods || []));
-    // the school decides how far back / ahead an account may look: WebUntis returns that window
-    const ds = r.timetable?.displayableStartDate;
-    const de = r.timetable?.displayableEndDate;
-    if (ds && de && ds <= de) {
-      if (!visFrom || ds < visFrom) visFrom = ds;
-      if (!visTo || de > visTo) visTo = de;
-    }
-  }
-  const seen = new Set();
-  const lessons = periods
-    .filter((p) => (seen.has(p.id) ? false : seen.add(p.id)))
-    .sort((a, b) => String(a.startDateTime).localeCompare(String(b.startDateTime)))
-    .map((p) => formatPeriod(p, m));
-  const visible_range = visFrom ? { from: visFrom, to: visTo } : null;
-  let warning;
-  if (!visible_range) {
-    warning = "The school does not let this account see the timetable for this range. 0 lessons here does NOT mean no school.";
-  } else if (visFrom > start || visTo < end) {
-    warning = `The school only lets this account see the timetable from ${visFrom} to ${visTo}. Days outside that window come back empty - that does NOT mean no school.`;
-  }
-  return { lessons, visible_range, warning };
 }
 
 // ---------- tool plumbing ----------
