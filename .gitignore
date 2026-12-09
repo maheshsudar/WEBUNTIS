@@ -1,0 +1,4 @@
+node_modules/
+*.bak-*
+.env
+claude_desktop_config.json
